@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Broadside Flasher</title>
+<script type="module" src="https://cdn.jsdelivr.net/npm/esp-web-tools@10/dist/web/install-button.js"></script>
+<style>
+  :root { --blue: #1e6bff; --ink: #14141e; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, sans-serif; background: #eaf4ff; color: var(--ink); min-height: 100vh; display: flex; align-items: center; justify-content: center; }
+  main { width: min(440px, 92vw); background: #fff; border: 4px solid var(--ink); border-radius: 22px; box-shadow: 8px 8px 0 var(--blue); padding: 28px 22px 30px; text-align: center; }
+  h1 { margin: 0 0 4px; font-size: 40px; letter-spacing: 2px; color: var(--blue); }
+  .sub { margin: 0 0 22px; font-size: 17px; }
+  .ship { width: 150px; height: 70px; margin: 0 auto 18px; display: block; }
+  esp-web-install-button button, .big { width: 100%; font-size: 26px; font-weight: 800; padding: 26px 10px; border-radius: 16px; border: 4px solid var(--ink); background: var(--blue); color: #fff; cursor: pointer; }
+  .note { margin-top: 18px; font-size: 15px; line-height: 1.4; }
+  .warn { background: #fff3c4; border: 3px solid var(--ink); border-radius: 12px; padding: 14px; font-size: 16px; }
+</style>
+</head>
+<body>
+<main>
+  <svg class="ship" viewBox="0 0 150 70" aria-hidden="true">
+    <line x1="75" y1="30" x2="118" y2="4" stroke="#14141e" stroke-width="9" stroke-linecap="round"/>
+    <line x1="75" y1="30" x2="117" y2="5" stroke="#1e6bff" stroke-width="4" stroke-linecap="round"/>
+    <rect x="62" y="22" width="26" height="14" fill="#1e6bff" stroke="#14141e" stroke-width="3"/>
+    <path d="M20 36 H130 L118 58 H30 Z" fill="#f23b3b" stroke="#14141e" stroke-width="4"/>
+    <rect x="0" y="60" width="150" height="10" fill="#3d8bff"/>
+  </svg>
+  <h1>BROADSIDE</h1>
+  <p class="sub">ESP32-C6 Touch LCD 1.47</p>
+  <esp-web-install-button manifest="broadside-v1-manifest.json">
+    <button slot="activate" class="big">FLASH BOARD</button>
+    <div slot="unsupported" class="warn">Open this page in Chrome or Edge to flash.</div>
+    <div slot="not-allowed" class="warn">This page needs to load over https to flash.</div>
+  </esp-web-install-button>
+  <p class="note">Plug the board in with a USB cable, tap Flash Board, pick the port, and repeat for every board.</p>
+</main>
+</body>
+</html>

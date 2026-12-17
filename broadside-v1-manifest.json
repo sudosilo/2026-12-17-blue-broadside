@@ -1,0 +1,13 @@
+{
+  "name": "Broadside",
+  "version": "1",
+  "new_install_prompt_erase": true,
+  "builds": [
+    {
+      "chipFamily": "ESP32-C6",
+      "parts": [
+        { "path": "broadside-firmware/bin/broadside-v1-merged.bin", "offset": 0 }
+      ]
+    }
+  ]
+}
