@@ -6,8 +6,6 @@ You aim with the touch screen and fire at the other player's ship. A web flasher
 
 Live at sudosilo.github.io/2026-12-17-blue-broadside/broadside-v1.html
 
-This app is checked every morning by Control Troll.
-
 Latest change. Created Broadside, an artillery duel for two boards with touch aim, plus a web flasher that installs it from the browser. Any address under the site now opens the flasher.
 
 See CHANGELOG.md for the full history.
