@@ -57,7 +57,9 @@
   <button class="btn" id="bRight">Sail right</button>
 </div>
 <div class="spacer"></div>
+<div id="err" style="display:none;position:fixed;left:6px;right:6px;bottom:6px;background:#fff3c4;border:2px solid #1d2733;padding:8px;font-size:12px;z-index:9"></div>
 <script>
+window.addEventListener("error", e => { const d = document.getElementById("err"); d.style.display = "block"; d.textContent = "Error: " + e.message + " line " + e.lineno; });
 // ORANGE PHONE EDIT: game rules match the mini display firmware (gravity 60, top speed 175, deck 6, hit radius 16, three hull plates, 25 second turns, one sail step per turn).
 (() => {
 const PAL = ["#f23b3b", "#ff8c1a", "#ffd21f", "#2ec84a", "#8e4dff", "#ff5fb0", "#19c3b3", "#a0662d"];
@@ -326,7 +328,7 @@ function drawShip(s, i, t) {
   ctx.fillStyle = "#eaf5ff"; for (let w = -8; w < 10; w += 7) ctx.fillRect(w, -21, 4, 4);
   // hull with three plates, the hp of the ship
   ctx.fillStyle = "#1d2733";
-  ctx.beginPath(); ctx.moveTo(-34, -14); ctx.lineTo(34, -14); ctx.lineTo(34 + d * 8, -16); ctx.lineTo(26, 4); ctx.lineTo(-26, 4); ctx.lineTo(-34 - d * 0, -14); ctx.closePath(); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(-34 * d, -15); ctx.lineTo(36 * d, -15); ctx.lineTo(44 * d, -18); ctx.lineTo(28 * d, 4); ctx.lineTo(-30 * d, 4); ctx.closePath(); ctx.fill();
   for (let p = 0; p < 3; p++) {
     const px = -30 + p * 20, alive = p < s.hp;
     ctx.fillStyle = alive ? c : "#4a5866"; ctx.fillRect(px, -11, 18, 9);
