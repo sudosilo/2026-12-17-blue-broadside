@@ -1,0 +1,486 @@
+<!DOCTYPE html>
+<!-- ORANGE PHONE EDIT: Broadside primary Android version, playable in the browser. The mini display build and its flasher stay at broadside-v1.html. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#eaf5ff">
+<title>Broadside</title>
+<style>
+  :root { --ink: #1d2733; --blue: #1e6bff; --sea: #3d8bff; --paper: #fffaf0; --sky: #eaf5ff; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: var(--sky); color: var(--ink); font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; overscroll-behavior: none; }
+  body { display: flex; flex-direction: column; align-items: center; }
+  #wrap { position: relative; width: 100%; max-width: 520px; margin-top: 6px; }
+  canvas { display: block; width: 100%; touch-action: none; border-radius: 18px; border: 3px solid var(--ink); box-shadow: 6px 6px 0 var(--blue); background: #fff; }
+  .row { display: flex; gap: 10px; margin-top: 12px; width: 100%; max-width: 520px; padding: 0 2px; }
+  .btn { flex: 1; font: inherit; font-size: 18px; padding: 14px 8px; border-radius: 14px; border: 3px solid var(--ink); background: #fff; color: var(--ink); cursor: pointer; }
+  .btn.blue { background: var(--blue); color: #fff; }
+  .btn:disabled { opacity: .35; }
+  .overlay { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 22px; text-align: center; background: rgba(255, 250, 240, .93); border-radius: 18px; }
+  .overlay.hide { display: none; }
+  .title { font-size: 44px; letter-spacing: 6px; color: var(--blue); margin: 0; font-weight: 400; }
+  .tag { margin: 0 0 6px; font-size: 16px; }
+  .pick { display: flex; flex-direction: column; gap: 6px; align-items: center; width: 100%; }
+  .swatches { display: flex; gap: 7px; flex-wrap: wrap; justify-content: center; }
+  .sw { width: 32px; height: 32px; border-radius: 50%; border: 3px solid #fff; box-shadow: 0 0 0 2px var(--ink); cursor: pointer; }
+  .sw.on { box-shadow: 0 0 0 4px var(--blue); }
+  .overlay .btn { width: 100%; max-width: 320px; flex: none; }
+  .small { font-size: 14px; color: #4a5866; margin: 4px 0 0; line-height: 1.4; }
+  .link { color: var(--blue); font-size: 16px; }
+  .spacer { height: 110px; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="c"></canvas>
+  <div id="menu" class="overlay">
+    <h1 class="title">BROADSIDE</h1>
+    <p class="tag">Two ships. One sea. Aim high, duck lower.</p>
+    <div class="pick"><span>Your sails</span><div class="swatches" id="sw0"></div></div>
+    <div class="pick"><span>Other sails</span><div class="swatches" id="sw1"></div></div>
+    <button class="btn blue" id="bCpu">Play the computer</button>
+    <button class="btn" id="bTwo">Two players, one phone</button>
+    <p class="small">Drag to aim the cannon. Hold to build power, let go to fire. Wind pushes every shot.</p>
+    <a class="link" href="./broadside-v1.html">Put Broadside on a mini display</a>
+  </div>
+  <div id="over" class="overlay hide">
+    <h2 class="title" id="overTitle">VICTORY</h2>
+    <p class="tag" id="overSub"></p>
+    <button class="btn blue" id="bAgain">Play again</button>
+    <button class="btn" id="bMenu">Menu</button>
+  </div>
+</div>
+<div class="row">
+  <button class="btn" id="bLeft">Sail left</button>
+  <button class="btn" id="bSound">Sound on</button>
+  <button class="btn" id="bRight">Sail right</button>
+</div>
+<div class="spacer"></div>
+<script>
+// ORANGE PHONE EDIT: game rules match the mini display firmware (gravity 60, top speed 175, deck 6, hit radius 16, three hull plates, 25 second turns, one sail step per turn).
+(() => {
+const PAL = ["#f23b3b", "#ff8c1a", "#ffd21f", "#2ec84a", "#8e4dff", "#ff5fb0", "#19c3b3", "#a0662d"];
+const NAMES = ["Red", "Orange", "Gold", "Green", "Violet", "Pink", "Teal", "Brown"];
+const GRAV = 60, VMAX = 175, DECK = 6, HIT_R = 16, HP_MAX = 3, TURN_MS = 25000, RESULT_MS = 1800, STEP = 25, WORLD = 200;
+
+const cv = document.getElementById("c"), ctx = cv.getContext("2d");
+let W = 360, H = 600, DPR = 1, scale = 1.6, offX = 0, seaY = 440;
+
+function resize() {
+  const w = Math.min(document.getElementById("wrap").clientWidth, 520);
+  const room = window.innerHeight - 200;
+  const h = Math.max(380, Math.min(w * 1.45, room));
+  W = w; H = Math.round(h); DPR = Math.min(window.devicePixelRatio || 1, 2.5);
+  cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR); cv.style.height = H + "px";
+  scale = W / 220; offX = W / 2 - 100 * scale; seaY = Math.round(H * 0.74);
+}
+window.addEventListener("resize", resize); resize();
+const sx = x => offX + x * scale, sy = y => seaY - y * scale;
+
+// ---------------- sound ----------------
+let actx = null, soundOn = true;
+function tone(type, f0, f1, dur, vol, noise) {
+  if (!soundOn) return;
+  try {
+    if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
+    const t = actx.currentTime, g = actx.createGain();
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0008, t + dur);
+    let src;
+    if (noise) {
+      const b = actx.createBuffer(1, actx.sampleRate * dur, actx.sampleRate), d = b.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length);
+      src = actx.createBufferSource(); src.buffer = b;
+      const fl = actx.createBiquadFilter(); fl.type = "lowpass"; fl.frequency.setValueAtTime(f0, t); fl.frequency.exponentialRampToValueAtTime(f1, t + dur);
+      src.connect(fl); fl.connect(g);
+    } else {
+      src = actx.createOscillator(); src.type = type; src.frequency.setValueAtTime(f0, t); src.frequency.exponentialRampToValueAtTime(f1, t + dur); src.connect(g);
+    }
+    g.connect(actx.destination); src.start(t); src.stop(t + dur);
+  } catch (e) {}
+}
+const sfx = {
+  fire() { tone(0, 1800, 120, 0.5, 0.5, true); tone("sine", 120, 40, 0.35, 0.4); },
+  splash() { tone(0, 3000, 400, 0.6, 0.3, true); },
+  hit() { tone(0, 900, 60, 0.9, 0.6, true); tone("square", 90, 30, 0.5, 0.25); },
+  tick() { tone("triangle", 880, 880, 0.05, 0.08); },
+  win() { [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => tone("triangle", f, f, 0.25, 0.15), i * 140)); }
+};
+
+// ---------------- state ----------------
+let colors = [0, 4];
+let ships = [], turn = 0, wind = 0, phase = "menu", phaseAt = 0, vsCpu = true, stepUsed = false;
+let aimAng = 45, charging = false, chargeAt = 0, ptrDown = false, ptrX = 0, ptrY = 0, aimMoved = false;
+let shot = null, result = null, shakeUntil = 0, cpuPlan = null;
+const parts = [];
+const clouds = Array.from({ length: 5 }, (_, i) => ({ x: Math.random(), y: 0.08 + Math.random() * 0.3, s: 0.6 + Math.random() * 0.8, v: 0.004 + Math.random() * 0.006 }));
+const gulls = Array.from({ length: 3 }, () => ({ x: Math.random(), y: 0.12 + Math.random() * 0.25, p: Math.random() * 6 }));
+
+function newGame(cpu) {
+  vsCpu = cpu;
+  ships = [
+    { color: colors[0], pos: 50, hp: HP_MAX, cpu: false, ghosts: [], sink: 0 },
+    { color: colors[1], pos: 150, hp: HP_MAX, cpu: cpu, ghosts: [], sink: 0, err: 0.11 }
+  ];
+  turn = Math.random() < 0.5 ? 0 : 1; turn = 1 - turn;
+  parts.length = 0; result = null; shot = null;
+  nextTurn();
+}
+function nextTurn() {
+  for (let k = 0; k < ships.length; k++) { turn = (turn + 1) % ships.length; if (ships[turn].hp > 0) break; }
+  wind = Math.floor(Math.random() * 21) - 10;
+  phase = "aim"; phaseAt = performance.now(); stepUsed = false; charging = false; cpuPlan = null;
+  const me = ships[turn];
+  aimAng = me.pos > WORLD / 2 ? 135 : 45;
+  updateButtons();
+}
+
+// ---------------- physics (same as firmware) ----------------
+function flightTime(ang, pow) {
+  const v = VMAX * pow, vs = v * Math.sin(ang * Math.PI / 180);
+  return (vs + Math.sqrt(vs * vs + 2 * GRAV * DECK)) / GRAV;
+}
+function shellAt(x0, ang, pow, w, t) {
+  const v = VMAX * pow, a = ang * Math.PI / 180;
+  return { x: x0 + v * Math.cos(a) * t + 0.5 * (w * 1.5) * t * t, y: DECK + v * Math.sin(a) * t - 0.5 * GRAV * t * t };
+}
+function landX(x0, ang, pow, w) { return shellAt(x0, ang, pow, w, flightTime(ang, pow)).x; }
+const chargeOf = held => { const c = (held / 1600) % 2; return c <= 1 ? c : 2 - c; };
+
+function fire(ang, pow) {
+  const me = ships[turn];
+  shot = { sx: me.pos, ang, pow, wind, t0: performance.now(), T: flightTime(ang, pow), trail: [] };
+  phase = "flight"; phaseAt = performance.now(); charging = false;
+  const a = ang * Math.PI / 180, bx = sx(me.pos) + Math.cos(a) * 34, by = shipY(me) - 22 - Math.sin(a) * 34;
+  for (let i = 0; i < 14; i++) puff(bx, by, Math.cos(a) * 1.5 + rnd(-1, 1), -Math.sin(a) * 1.5 + rnd(-1, 1), "#ffffff", rnd(5, 11), 900);
+  for (let i = 0; i < 8; i++) puff(bx, by, Math.cos(a) * 3 + rnd(-1, 1), -Math.sin(a) * 3 + rnd(-1, 1), "#ffb21f", rnd(3, 6), 250);
+  sfx.fire(); updateButtons();
+}
+function resolve() {
+  const lx = landX(shot.sx, shot.ang, shot.pow, shot.wind);
+  let hit = -1, best = HIT_R;
+  ships.forEach((s, i) => { if (s.hp > 0) { const d = Math.abs(s.pos - lx); if (d < best) { best = d; hit = i; } } });
+  let flag = 0;
+  const shooter = ships[turn];
+  if (hit >= 0) { ships[hit].hp--; flag = 3; }
+  else {
+    const dir = Math.cos(shot.ang * Math.PI / 180) >= 0 ? 1 : -1; let tgt = 1e9;
+    ships.forEach(s => { if (s.hp > 0 && s !== shooter) { const d = (s.pos - shot.sx) * dir; if (d > 0 && d < tgt) tgt = d; } });
+    if (tgt < 1e8) flag = (lx - shot.sx) * dir < tgt ? 1 : 2;
+  }
+  shooter.ghosts.push({ ang: shot.ang, pow: shot.pow, flag }); if (shooter.ghosts.length > 5) shooter.ghosts.shift();
+  if (shooter.cpu) { shooter.lastMiss = flag; shooter.err = Math.max(0.018, shooter.err * 0.62); }
+  result = { x: lx, hit, flag, at: performance.now() };
+  const px = sx(lx);
+  if (hit >= 0) {
+    const s = ships[hit], y = shipY(s) - 8;
+    for (let i = 0; i < 26; i++) puff(px, y, rnd(-3, 3), rnd(-5, -1), i % 3 ? "#ff8c1a" : "#ffd21f", rnd(3, 8), 600);
+    for (let i = 0; i < 12; i++) puff(px, y, rnd(-2.5, 2.5), rnd(-4, -1), "#1d2733", rnd(2, 4), 1100, true);
+    for (let i = 0; i < 10; i++) puff(px, y, rnd(-1, 1), rnd(-1.6, -0.4), "#9aa5af", rnd(8, 14), 1600);
+    shakeUntil = performance.now() + 600; sfx.hit();
+  } else {
+    for (let i = 0; i < 30; i++) puff(px, seaY, rnd(-1.4, 1.4), rnd(-6.5, -2), i % 2 ? "#ffffff" : "#bfe2ff", rnd(2, 5), 900, true);
+    sfx.splash();
+  }
+  phase = "result"; phaseAt = performance.now(); shot = null;
+}
+
+// ---------------- computer captain ----------------
+function cpuThink(now) {
+  const me = ships[turn];
+  if (!cpuPlan) {
+    const foe = ships.find(s => s !== me && s.hp > 0);
+    const dir = foe.pos > me.pos ? 1 : -1;
+    const base = 40 + Math.random() * 25, ang = dir > 0 ? base : 180 - base;
+    let lo = 0.05, hi = 1;
+    for (let i = 0; i < 30; i++) { const m = (lo + hi) / 2; ((landX(me.pos, ang, m, wind) - foe.pos) * dir < 0) ? lo = m : hi = m; }
+    const pow = Math.min(1, Math.max(0.05, (lo + hi) / 2 + (Math.random() * 2 - 1) * me.err));
+    cpuPlan = { ang, pow, at: now + 900 };
+  }
+  const t = now - cpuPlan.at;
+  if (t < 0) return;
+  aimAng += (cpuPlan.ang - aimAng) * 0.12;
+  if (t > 700 && !charging) { charging = true; chargeAt = now; }
+  if (charging && chargeOf(now - chargeAt) >= cpuPlan.pow && now - chargeAt < 1600) fire(cpuPlan.ang, cpuPlan.pow);
+  else if (charging && now - chargeAt >= 1600) fire(cpuPlan.ang, cpuPlan.pow);
+}
+
+// ---------------- input ----------------
+function human() { return phase === "aim" && ships[turn] && !ships[turn].cpu; }
+function aimFrom(x, y) {
+  const me = ships[turn], bx = sx(me.pos), by = shipY(me) - 22;
+  let dx = x - bx, dy = by - y;
+  const left = dx < 0;
+  let a = Math.atan2(Math.max(1, Math.abs(dy)), Math.max(1, Math.abs(dx))) * 180 / Math.PI;
+  a = Math.min(75, Math.max(15, a));
+  aimAng = left ? 180 - a : a;
+}
+function pos(e) { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * W / r.width, (e.clientY - r.top) * H / r.height]; }
+cv.addEventListener("pointerdown", e => {
+  if (!human()) return;
+  cv.setPointerCapture(e.pointerId); ptrDown = true; [ptrX, ptrY] = pos(e); aimFrom(ptrX, ptrY);
+  charging = true; chargeAt = performance.now();
+  if (actx && actx.state === "suspended") actx.resume();
+});
+cv.addEventListener("pointermove", e => { if (ptrDown && human()) { [ptrX, ptrY] = pos(e); aimFrom(ptrX, ptrY); } });
+const up = () => {
+  if (!ptrDown) return; ptrDown = false;
+  if (human() && charging) { const p = chargeOf(performance.now() - chargeAt); if (p > 0.03) fire(aimAng, p); else charging = false; }
+};
+cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", () => { ptrDown = false; charging = false; });
+
+function step(d) {
+  if (!human() || stepUsed) return;
+  const me = ships[turn]; me.target = Math.min(WORLD - 10, Math.max(10, me.pos + d * STEP)); stepUsed = true; updateButtons();
+}
+const $ = id => document.getElementById(id);
+$("bLeft").onclick = () => step(-1); $("bRight").onclick = () => step(1);
+$("bSound").onclick = () => { soundOn = !soundOn; $("bSound").textContent = soundOn ? "Sound on" : "Sound off"; };
+function updateButtons() { const ok = human() && !stepUsed; $("bLeft").disabled = !ok; $("bRight").disabled = !ok; }
+function swatches(id, k) {
+  const el = $(id); el.innerHTML = "";
+  PAL.forEach((c, i) => {
+    const d = document.createElement("div"); d.className = "sw" + (colors[k] === i ? " on" : ""); d.style.background = c; d.title = NAMES[i];
+    d.onclick = () => { if (colors[1 - k] === i) colors[1 - k] = colors[k]; colors[k] = i; swatches("sw0", 0); swatches("sw1", 1); };
+    el.appendChild(d);
+  });
+}
+swatches("sw0", 0); swatches("sw1", 1);
+$("bCpu").onclick = () => { $("menu").classList.add("hide"); newGame(true); };
+$("bTwo").onclick = () => { $("menu").classList.add("hide"); newGame(false); };
+$("bAgain").onclick = () => { $("over").classList.add("hide"); newGame(vsCpu); };
+$("bMenu").onclick = () => { $("over").classList.add("hide"); $("menu").classList.remove("hide"); phase = "menu"; updateButtons(); };
+
+// ---------------- particles ----------------
+const rnd = (a, b) => a + Math.random() * (b - a);
+function puff(x, y, vx, vy, color, r, life, grav) { parts.push({ x, y, vx, vy, color, r, life, born: performance.now(), grav }); }
+
+// ---------------- drawing ----------------
+function wave(x, t, k) { return Math.sin(x * 0.045 + t * 0.0016 * k) * 3 + Math.sin(x * 0.11 - t * 0.0023) * 1.5; }
+function shipY(s) { return seaY + 2 + wave(sx(s.pos), performance.now(), 1) * 0.8 + s.sink; }
+
+function drawSky(t) {
+  const g = ctx.createLinearGradient(0, 0, 0, seaY);
+  g.addColorStop(0, "#cfe8ff"); g.addColorStop(0.65, "#eaf5ff"); g.addColorStop(1, "#fff3dc");
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, seaY);
+  // sun
+  const sxp = W * 0.78, syp = seaY * 0.3;
+  ctx.fillStyle = "rgba(255,210,31,.18)"; ctx.beginPath(); ctx.arc(sxp, syp, 46, 0, 7); ctx.fill();
+  ctx.fillStyle = "#ffe27a"; ctx.beginPath(); ctx.arc(sxp, syp, 26, 0, 7); ctx.fill();
+  // clouds drift with the wind
+  clouds.forEach(c => {
+    c.x += (c.v + wind * 0.0006) / 16; if (c.x > 1.3) c.x = -0.3; if (c.x < -0.3) c.x = 1.3;
+    const x = c.x * W, y = c.y * seaY, s = c.s * scale * 7;
+    ctx.fillStyle = "rgba(255,255,255,.95)";
+    ctx.beginPath(); ctx.arc(x, y, s, 0, 7); ctx.arc(x + s * 1.1, y - s * 0.5, s * 1.2, 0, 7); ctx.arc(x + s * 2.3, y, s * 0.9, 0, 7); ctx.fill();
+    ctx.fillRect(x, y - s * 0.2, s * 2.3, s * 1.1);
+  });
+  // gulls
+  ctx.strokeStyle = "#5b6a78"; ctx.lineWidth = 1.6;
+  gulls.forEach(gl => {
+    gl.x += 0.0004 + wind * 0.00005; if (gl.x > 1.1) gl.x = -0.1; if (gl.x < -0.1) gl.x = 1.1;
+    const x = gl.x * W, y = gl.y * seaY + Math.sin(t * 0.002 + gl.p) * 4, f = Math.sin(t * 0.01 + gl.p) * 3;
+    ctx.beginPath(); ctx.moveTo(x - 7, y - f); ctx.quadraticCurveTo(x - 3, y - 4, x, y); ctx.quadraticCurveTo(x + 3, y - 4, x + 7, y - f); ctx.stroke();
+  });
+  // wind streaks
+  if (wind) {
+    ctx.strokeStyle = "rgba(30,107,255,.22)"; ctx.lineWidth = 2;
+    for (let i = 0; i < 7; i++) {
+      const sp = wind * 0.03, x = ((i * 97 + t * sp) % (W + 80) + W + 80) % (W + 80) - 40, y = 70 + (i * 53) % (seaY - 110);
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + Math.sign(wind) * (12 + Math.abs(wind) * 3), y); ctx.stroke();
+    }
+  }
+}
+const BANDS = [["#a9d8ff", 0, 0.6], ["#5aa8ff", 10, 1], ["#3d8bff", 24, 1.4], ["#1e6bff", 44, 1.8]];
+function drawSea(t, front) {
+  const bands = front ? BANDS.slice(1) : BANDS.slice(0, 1);
+  bands.forEach(([c, dy, k]) => {
+    ctx.fillStyle = c; ctx.beginPath(); ctx.moveTo(0, H);
+    for (let x = 0; x <= W; x += 6) ctx.lineTo(x, seaY + dy + wave(x + dy * 7, t, k) * (0.6 + k * 0.3));
+    ctx.lineTo(W, H); ctx.fill();
+  });
+  if (!front) return;
+  // foam caps fixed to the world
+  ctx.fillStyle = "rgba(255,255,255,.75)";
+  for (let w = -20; w < 240; w += 20) {
+    const x = sx(w) + Math.sin(t * 0.001 + w) * 3, y = seaY + 30 + (w % 40 === 0 ? 0 : 16);
+    ctx.fillRect(x, y + wave(x, t, 1.4), 10, 2.5);
+  }
+}
+function drawShip(s, i, t) {
+  const x = sx(s.pos), y = shipY(s), c = PAL[s.color], faceL = s.pos > WORLD / 2, d = faceL ? -1 : 1;
+  const tilt = s.hp === 0 ? Math.min(0.5, s.sink * 0.02) * d : wave(x, t, 1) * 0.012;
+  ctx.save(); ctx.translate(x, y); ctx.rotate(tilt);
+  const k = scale / 1.65;
+  ctx.scale(k, k);
+  // mast and sail
+  ctx.fillStyle = "#1d2733"; ctx.fillRect(-2 - d * 8, -64, 3, 50);
+  ctx.fillStyle = s.hp ? c : "#9aa5af";
+  ctx.beginPath(); ctx.moveTo(-d * 8, -62); ctx.quadraticCurveTo(-d * 8 + d * 26, -42, -d * 8, -18); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = "#1d2733"; ctx.lineWidth = 2; ctx.stroke();
+  // pennant
+  const fl = Math.sin(t * 0.008 + i) * 2 + wind * 0.4;
+  ctx.fillStyle = c; ctx.beginPath(); ctx.moveTo(-d * 8, -64); ctx.lineTo(-d * 8 + 14 + fl, -60); ctx.lineTo(-d * 8, -56); ctx.fill();
+  // cabin
+  ctx.fillStyle = "#1e6bff"; ctx.fillRect(-12, -24, 24, 11); ctx.strokeRect(-12, -24, 24, 11);
+  ctx.fillStyle = "#eaf5ff"; for (let w = -8; w < 10; w += 7) ctx.fillRect(w, -21, 4, 4);
+  // hull with three plates, the hp of the ship
+  ctx.fillStyle = "#1d2733";
+  ctx.beginPath(); ctx.moveTo(-34, -14); ctx.lineTo(34, -14); ctx.lineTo(34 + d * 8, -16); ctx.lineTo(26, 4); ctx.lineTo(-26, 4); ctx.lineTo(-34 - d * 0, -14); ctx.closePath(); ctx.fill();
+  for (let p = 0; p < 3; p++) {
+    const px = -30 + p * 20, alive = p < s.hp;
+    ctx.fillStyle = alive ? c : "#4a5866"; ctx.fillRect(px, -11, 18, 9);
+    if (!alive) { ctx.strokeStyle = "#1d2733"; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(px + 3, -10); ctx.lineTo(px + 9, -5); ctx.lineTo(px + 6, -2); ctx.moveTo(px + 9, -5); ctx.lineTo(px + 15, -9); ctx.stroke(); }
+  }
+  ctx.restore();
+  // smoke from damage
+  if (s.hp > 0 && s.hp < HP_MAX && Math.random() < 0.08 * (HP_MAX - s.hp)) puff(x + rnd(-10, 10), y - 14, rnd(-0.3, 0.3) + wind * 0.04, rnd(-0.9, -0.5), "#9aa5af", rnd(4, 8), 1400);
+  if (s.hp === 0 && s.sink < 30) { s.sink += 0.12; if (Math.random() < 0.3) puff(x + rnd(-14, 14), seaY + 4, 0, rnd(-1, -0.3), "#ffffff", rnd(1.5, 3), 700); }
+}
+function drawCannon(s, ang) {
+  const x = sx(s.pos), y = shipY(s) - 22 * scale / 1.65, a = ang * Math.PI / 180, L = 30 * scale / 1.65;
+  ctx.lineCap = "round";
+  ctx.strokeStyle = "#1d2733"; ctx.lineWidth = 9 * scale / 1.65; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + Math.cos(a) * L, y - Math.sin(a) * L); ctx.stroke();
+  ctx.strokeStyle = "#1e6bff"; ctx.lineWidth = 4 * scale / 1.65; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + Math.cos(a) * (L - 2), y - Math.sin(a) * (L - 2)); ctx.stroke();
+  ctx.fillStyle = "#1d2733"; ctx.beginPath(); ctx.arc(x, y, 6 * scale / 1.65, 0, 7); ctx.fill();
+}
+function drawGhosts(s) {
+  const x = sx(s.pos), y = shipY(s) - 22 * scale / 1.65;
+  s.ghosts.forEach((g, i) => {
+    const a = g.ang * Math.PI / 180, L = (24 + g.pow * 90) * scale / 1.65, ex = x + Math.cos(a) * L, ey = y - Math.sin(a) * L;
+    ctx.strokeStyle = `rgba(29,39,51,${0.12 + i * 0.07})`; ctx.lineWidth = 1.5; ctx.setLineDash([3, 4]);
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(ex, ey); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = "#1d2733"; ctx.beginPath(); ctx.arc(ex, ey, 6, 0, 7); ctx.fill();
+    ctx.fillStyle = g.flag === 1 ? "#f23b3b" : g.flag === 3 ? "#2ec84a" : "#ffffff"; ctx.beginPath(); ctx.arc(ex, ey, 4, 0, 7); ctx.fill();
+  });
+}
+function drawShell(now) {
+  const t = (now - shot.t0) / 1000;
+  if (t >= shot.T) { resolve(); return; }
+  const p = shellAt(shot.sx, shot.ang, shot.pow, shot.wind, t), x = sx(p.x), y = sy(p.y);
+  if (Math.random() < 0.7) puff(x, y, rnd(-0.2, 0.2), rnd(-0.2, 0.2), "#c9d1d8", rnd(2, 4), 700);
+  if (y < 34) {
+    ctx.fillStyle = "#1d2733"; ctx.beginPath(); ctx.moveTo(x, 36); ctx.lineTo(x - 8, 50); ctx.lineTo(x + 8, 50); ctx.fill();
+  } else {
+    ctx.fillStyle = "#1d2733"; ctx.beginPath(); ctx.arc(x, y, 5.5, 0, 7); ctx.fill();
+    ctx.fillStyle = "#ffffff"; ctx.beginPath(); ctx.arc(x - 1.8, y - 1.8, 1.6, 0, 7); ctx.fill();
+  }
+}
+function drawParts(now) {
+  for (let i = parts.length - 1; i >= 0; i--) {
+    const p = parts[i], age = now - p.born;
+    if (age > p.life) { parts.splice(i, 1); continue; }
+    p.x += p.vx; p.y += p.vy; if (p.grav) p.vy += 0.22; else { p.vx *= 0.97; p.vy *= 0.97; }
+    if (p.grav && p.y > seaY + 6) { parts.splice(i, 1); continue; }
+    ctx.globalAlpha = 1 - age / p.life; ctx.fillStyle = p.color;
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.r * (p.grav ? 1 : 0.6 + age / p.life), 0, 7); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+function pill(x, y, w, h, fill, stroke) {
+  ctx.fillStyle = fill; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x, y, w, h, h / 2) : ctx.rect(x, y, w, h); ctx.fill();
+  if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = 2; ctx.stroke(); }
+}
+function drawHud(now) {
+  if (phase === "menu" || !ships.length) return;
+  const me = ships[turn], c = PAL[me.color];
+  // turn banner
+  const who = vsCpu ? (me.cpu ? "Computer's turn" : "Your turn") : NAMES[me.color] + " sails' turn";
+  ctx.font = "18px system-ui, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  const bw = Math.min(W - 24, ctx.measureText(who).width + 44);
+  pill(W / 2 - bw / 2, 10, bw, 32, "#ffffff", "#1d2733");
+  ctx.fillStyle = c; ctx.beginPath(); ctx.arc(W / 2 - bw / 2 + 18, 26, 7, 0, 7); ctx.fill();
+  ctx.fillStyle = "#1d2733"; ctx.fillText(who, W / 2 + 8, 27);
+  // turn timer
+  if (phase === "aim") {
+    const left = Math.max(0, TURN_MS - (now - phaseAt));
+    pill(16, 48, W - 32, 7, "rgba(29,39,51,.12)");
+    pill(16, 48, (W - 32) * left / TURN_MS, 7, left < 5000 ? "#f23b3b" : "#1e6bff");
+  }
+  // wind gauge
+  const w = phase === "flight" && shot ? shot.wind : wind;
+  const gx = 20, gy = 72;
+  pill(gx - 8, gy - 13, 108, 26, "rgba(255,255,255,.85)", "#1d2733");
+  ctx.fillStyle = "#1d2733"; ctx.font = "13px system-ui, sans-serif"; ctx.textAlign = "left"; ctx.fillText("wind", gx, gy + 1);
+  const ax = gx + 64, L = Math.abs(w) * 2.4;
+  if (!w) { ctx.fillStyle = "#1e6bff"; ctx.beginPath(); ctx.arc(ax, gy, 4, 0, 7); ctx.fill(); }
+  else {
+    const dd = Math.sign(w);
+    ctx.strokeStyle = "#1e6bff"; ctx.lineWidth = 4; ctx.lineCap = "round"; ctx.beginPath(); ctx.moveTo(ax - dd * L / 2, gy); ctx.lineTo(ax + dd * L / 2, gy); ctx.stroke();
+    ctx.fillStyle = "#1e6bff"; ctx.beginPath(); ctx.moveTo(ax + dd * (L / 2 + 8), gy); ctx.lineTo(ax + dd * L / 2, gy - 6); ctx.lineTo(ax + dd * L / 2, gy + 6); ctx.fill();
+  }
+  // power meter while charging
+  if (phase === "aim" && charging) {
+    const p = chargeOf(now - chargeAt), mx = W - 30, mt = 72, mh = seaY - mt - 30;
+    pill(mx - 9, mt, 18, mh, "rgba(255,255,255,.85)", "#1d2733");
+    const fh = (mh - 6) * p; ctx.fillStyle = c; ctx.fillRect(mx - 5, mt + mh - 3 - fh, 10, fh);
+    ctx.fillStyle = "#1d2733"; ctx.font = "12px system-ui, sans-serif"; ctx.textAlign = "center"; ctx.fillText(Math.round(p * 100), mx, mt - 9);
+  }
+  // shot result word
+  if (phase === "result" && result) {
+    const word = result.hit >= 0 ? "HIT" : result.flag === 1 ? "SHORT" : result.flag === 2 ? "LONG" : "SPLASH";
+    const a = Math.min(1, (now - result.at) / 200);
+    ctx.globalAlpha = a; ctx.font = "34px system-ui, sans-serif"; ctx.textAlign = "center";
+    ctx.lineWidth = 6; ctx.strokeStyle = "#ffffff"; ctx.strokeText(word, W / 2, seaY * 0.42);
+    ctx.fillStyle = result.hit >= 0 ? "#f23b3b" : "#1e6bff"; ctx.fillText(word, W / 2, seaY * 0.42); ctx.globalAlpha = 1;
+    if (result.x < -10 || result.x > 210) {
+      const ex = result.x < 0 ? 14 : W - 14;
+      ctx.fillStyle = "#1d2733"; ctx.beginPath(); ctx.moveTo(ex, seaY - 20); ctx.lineTo(ex + (result.x < 0 ? 10 : -10), seaY - 28); ctx.lineTo(ex + (result.x < 0 ? 10 : -10), seaY - 12); ctx.fill();
+    }
+  }
+  // hint on the first turn of a human
+  if (phase === "aim" && !me.cpu && !charging && now - phaseAt < 3500 && me.ghosts.length === 0) {
+    ctx.font = "15px system-ui, sans-serif"; ctx.textAlign = "center"; ctx.fillStyle = "#1d2733";
+    ctx.fillText("Hold to build power, let go to fire", W / 2, seaY * 0.55);
+  }
+}
+
+let lastTick = 0;
+function frame(now) {
+  // slide ships that took a sail step
+  ships.forEach(s => { if (s.target != null) { s.pos += (s.target - s.pos) * 0.12; if (Math.abs(s.target - s.pos) < 0.3) { s.pos = s.target; s.target = null; } } });
+  if (phase === "aim") {
+    const me = ships[turn];
+    if (me.cpu) cpuThink(now);
+    else if (now - phaseAt > TURN_MS) nextTurn();
+    else if (charging) { const p = chargeOf(now - chargeAt); if (now - lastTick > 160) { lastTick = now; sfx.tick(); } }
+  } else if (phase === "result" && now - phaseAt > RESULT_MS) {
+    const alive = ships.filter(s => s.hp > 0);
+    if (alive.length <= 1) {
+      phase = "over";
+      const win = alive[0];
+      $("overTitle").textContent = win ? (vsCpu ? (win.cpu ? "SUNK" : "VICTORY") : "VICTORY") : "BOTH SUNK";
+      $("overSub").textContent = win ? (vsCpu ? (win.cpu ? "The computer holds the sea." : "You hold the sea.") : NAMES[win.color] + " sails hold the sea.") : "";
+      if (win && !win.cpu) sfx.win();
+      setTimeout(() => $("over").classList.remove("hide"), 900);
+      updateButtons();
+    } else nextTurn();
+  }
+
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  const shake = now < shakeUntil ? rnd(-5, 5) : 0;
+  ctx.save(); ctx.translate(shake, 0);
+  drawSky(now);
+  drawSea(now, false);
+  if (ships.length) {
+    if (phase === "aim" && !ships[turn].cpu) drawGhosts(ships[turn]);
+    ships.forEach((s, i) => { if (s.sink < 30) drawCannon(s, i === turn ? aimAng : (s.pos > WORLD / 2 ? 135 : 45)); });
+    ships.forEach((s, i) => drawShip(s, i, now));
+  }
+  drawSea(now, true);
+  if (phase === "flight" && shot) drawShell(now);
+  drawParts(now);
+  ctx.restore();
+  drawHud(now);
+  if (phase === "aim" && charging) {
+    const p = chargeOf(now - chargeAt), me = ships[turn];
+    ctx.fillStyle = PAL[me.color]; ctx.globalAlpha = 0.08 + p * 0.1; ctx.fillRect(0, seaY - p * (seaY - 60), W, p * (seaY - 60)); ctx.globalAlpha = 1;
+  }
+  requestAnimationFrame(frame);
+}
+updateButtons();
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
