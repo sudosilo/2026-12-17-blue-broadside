@@ -370,12 +370,12 @@ function drawShell(now) {
 }
 function drawParts(now) {
   for (let i = parts.length - 1; i >= 0; i--) {
-    const p = parts[i], age = now - p.born;
+    const p = parts[i], age = Math.max(0, now - p.born);
     if (age > p.life) { parts.splice(i, 1); continue; }
     p.x += p.vx; p.y += p.vy; if (p.grav) p.vy += 0.22; else { p.vx *= 0.97; p.vy *= 0.97; }
     if (p.grav && p.y > seaY + 6) { parts.splice(i, 1); continue; }
     ctx.globalAlpha = 1 - age / p.life; ctx.fillStyle = p.color;
-    ctx.beginPath(); ctx.arc(p.x, p.y, p.r * (p.grav ? 1 : 0.6 + age / p.life), 0, 7); ctx.fill();
+    ctx.beginPath(); ctx.arc(p.x, p.y, Math.max(0.1, p.r * (p.grav ? 1 : 0.6 + age / p.life)), 0, 7); ctx.fill();
   }
   ctx.globalAlpha = 1;
 }
@@ -438,7 +438,8 @@ function drawHud(now) {
 }
 
 let lastTick = 0;
-function frame(now) {
+function frame() {
+  const now = performance.now();
   // slide ships that took a sail step
   ships.forEach(s => { if (s.target != null) { s.pos += (s.target - s.pos) * 0.12; if (Math.abs(s.target - s.pos) < 0.3) { s.pos = s.target; s.target = null; } } });
   if (phase === "aim") {
