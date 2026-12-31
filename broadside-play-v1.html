@@ -387,7 +387,7 @@ function drawHud(now) {
   if (phase === "menu" || !ships.length) return;
   const me = ships[turn], c = PAL[me.color];
   // turn banner
-  const who = vsCpu ? (me.cpu ? "Computer's turn" : "Your turn") : NAMES[me.color] + " sails' turn";
+  const who = vsCpu ? (me.cpu ? "Computer's turn" : "Your turn") : NAMES[me.color] + "'s turn";
   ctx.font = "18px system-ui, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
   const bw = Math.min(W - 24, ctx.measureText(who).width + 44);
   pill(W / 2 - bw / 2, 10, bw, 32, "#ffffff", "#1d2733");
@@ -453,7 +453,7 @@ function frame() {
       phase = "over";
       const win = alive[0];
       $("overTitle").textContent = win ? (vsCpu ? (win.cpu ? "SUNK" : "VICTORY") : "VICTORY") : "BOTH SUNK";
-      $("overSub").textContent = win ? (vsCpu ? (win.cpu ? "The computer holds the sea." : "You hold the sea.") : NAMES[win.color] + " sails hold the sea.") : "";
+      $("overSub").textContent = win ? (vsCpu ? (win.cpu ? "The computer holds the sea." : "You hold the sea.") : NAMES[win.color] + " holds the sea.") : "";
       if (win && !win.cpu) sfx.win();
       setTimeout(() => $("over").classList.remove("hide"), 900);
       updateButtons();
